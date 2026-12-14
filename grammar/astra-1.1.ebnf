@@ -1,0 +1,212 @@
+(* Astra 1.1 formal grammar.
+
+   Notation: ISO/IEC 14977 EBNF. "=" defines, "," concatenates, "|" separates
+   alternatives, [ ] is optional, { } repeats zero or more times, (* *) is a comment.
+
+   This file is the syntax of Astra 1.1. The README states the rules in plain
+   English and the constraints the grammar cannot express (section 13,
+   "Constraints"). Where the two disagree, report it as an issue: they are meant
+   to say the same thing.
+
+   Lexical conventions used below (README section 11):
+   - The grammar is line-oriented. NL is a line end (LF or CRLF).
+   - Between two tokens of a line, one or more spaces or tabs may appear and
+     are not written in the rules. Spaces and tabs at the start of a line
+     (indentation) are ignored.
+   - Keywords, object types, block types, attributes and units, written here in
+     quotes, are matched without regard to letter case: "Start", "start" and
+     "START" are the same keyword. Names and constants are case-sensitive.
+   - A multi-word keyword such as "jump to" is a sequence of words separated by
+     spaces or tabs. *)
+
+
+(* ================================================================ *)
+(* 1. Script                                                         *)
+(* ================================================================ *)
+
+script            = { blank-line } , [ version-line ] ,
+                    { blank-line | definition-line | block } ;
+
+version-line      = "Astra" , digits , "." , digits , line-end ;
+definition-line   = definition , line-end ;
+blank-line        = line-end ;
+line-end          = [ comment ] , NL ;
+comment           = "#" , { ? any character except NL ? } ;
+
+
+(* ================================================================ *)
+(* 2. Environment blocks                                             *)
+(* ================================================================ *)
+
+block             = space-block | observer-block | output-block ;
+
+(* The End line may be left out only when the block has no statements
+   (README 13, constraint C2). *)
+
+space-block       = "Start" , "space" , { space-attribute } , line-end ,
+                    { blank-line | space-statement , line-end | process } ,
+                    [ "End" , "space" , line-end ] ;
+
+observer-block    = "Start" , "observer" , { frame } , line-end ,
+                    { blank-line | observer-statement , line-end | sequence } ,
+                    [ "End" , "observer" , line-end ] ;
+
+output-block      = "Start" , "output" , [ product-type ] , line-end ,
+                    { blank-line | output-setting , line-end } ,
+                    [ "End" , "output" , line-end ] ;
+
+space-attribute   = "euclidean" | "static" | "dynamic" ;
+frame             = "heliocentric" , [ "baryonic" ]
+                  | "geocentric"
+                  | "user_defined" ;
+product-type      = "scene" | "image" | "video" | "diagram" ;
+
+
+(* ================================================================ *)
+(* 3. Space: objects, definitions, universe actions, processes      *)
+(* ================================================================ *)
+
+space-statement   = declaration | definition | universe-action ;
+
+declaration       = object-type , name , [ "of" , reference ]
+                  | reference ;
+
+object-type       = "planet" | "atmosphere" | "moon" | "ring" | "asteroid"
+                  | "star" | "belt" | "shell" | "nebulae" | "black" , "hole"
+                  | "cluster" | "galaxy" | "flux" | "field" | "particle"
+                  | "satellite" | "spacecraft" | "launcher" | "lander"
+                  | "orbit" | "path" | "axis" | "point" | "angle" | "plane"
+                  | "surface" | "volume" | "label" ;
+
+universe-action   = "set" , "date" , "to" , date
+                  | "set" , property , "of" , reference , "to" , value
+                  | "orbit" , reference , "around" , reference ,
+                    [ "in" , reference ]
+                  | "move" , reference , ( "to" | "in" ) , reference
+                  | "gravitate" , reference
+                  | "create" , object-type , [ name ] , ( "on" | "at" ) , reference
+                  | "destroy" , reference ;
+
+process           = step-line , { blank-line | universe-action , line-end } ;
+
+step-line         = "Step" , [ digits ] , [ "for" , quantity ] , line-end ;
+
+property          = word , { word } ;
+
+
+(* ================================================================ *)
+(* 4. Observer: settings, position, actions, sequences              *)
+(* ================================================================ *)
+
+observer-statement = observer-setting | position | observer-action ;
+
+observer-setting  = "set" , observer-setting-name , "to" , value ;
+observer-setting-name
+                  = "frame" , [ "origin" | "axes" ]
+                  | "lens"
+                  | "position"
+                  | "orientation" , [ "target" ]
+                  | "vision_type"
+                  | "controller" ;
+
+position          = ( "in" , "front" , "of" | "behind" | "above" | "below" ) ,
+                    reference , [ "at" , quantity ] ;
+
+observer-action   = "goto" , reference
+                  | "jump" , "to" , reference
+                  | "show" , reference
+                  | "hide" , reference
+                  | "around" , [ reference ] , [ "by" , quantity ]
+                  | "zoom" , [ "in" | "out" ] , [ "to" , reference ] ,
+                    [ "by" , number ]
+                  | observer-setting ;
+
+sequence          = step-line , { blank-line | observer-action , line-end } ;
+
+
+(* ================================================================ *)
+(* 5. Output                                                         *)
+(* ================================================================ *)
+
+output-setting    = "set" , property , "to" , value ;
+
+
+(* ================================================================ *)
+(* 6. Definitions: named values, sets, systems, functions           *)
+(* ================================================================ *)
+
+definition        = name , ":=" , ( set | system | expression )
+                  | name , "(" , [ name , { "," , name } ] , ")" , ":=" ,
+                    expression ;
+
+set               = "{" , [ reference , { "," , reference } ] , "}"
+                  | "{" , "all" , name , "such" , "that" , predicate , "}" ;
+
+predicate         = condition , { ( "and" | "or" ) , condition } ;
+condition         = [ "not" ] , name , "is" , object-type , [ "of" , reference ]
+                  | [ "not" ] , "(" , predicate , ")" ;
+
+system            = "System" , "[" , ( set | reference , { "," , reference } ) ,
+                    "]" ;
+
+
+(* ================================================================ *)
+(* 7. References and values                                          *)
+(* ================================================================ *)
+
+(* A reference is a sequence of words naming an object, a component of an
+   object ("Earth atmosphere", "Earth North pole"), a set, or a system
+   ("Earth-Moon system"). Which object it names is decided by the rules of
+   README section 2.3, not by the grammar. A reference ends before the first
+   word that is a connective of the statement it is in: to, of, around, in,
+   on, at, by, for, such, and, or (README 13, constraint C5). *)
+
+reference         = word , { word }
+                  | system ;
+
+value             = date | string | resolution | set | system
+                  | expression | reference ;
+
+expression        = comparison , { ( "and" | "or" ) , comparison } ;
+comparison        = [ "not" ] , sum ,
+                    [ ( "=" | "!=" | "<" | ">" | "<=" | ">=" ) , sum ] ;
+sum               = product , { ( "+" | "-" ) , product } ;
+product           = power , { ( "*" | "/" ) , power } ;
+power             = unary , [ "^" , unary ] ;
+unary             = [ "-" ] , primary ;
+primary           = quantity
+                  | name , "(" , [ expression , { "," , expression } ] , ")"
+                  | name
+                  | "(" , expression , ")" ;
+
+quantity          = number , [ unit ] ;
+unit              = unit-word , { ( "/" | "*" ) , unit-word | "^" , digits } ;
+unit-word         = "m" | "km" | "au" | "ly" | "pc" | "mm"
+                  | "s" | "min" | "h" | "d" | "yr"
+                  | "kg" | "deg" | "rad" | "arcsec" ;
+
+date              = date-part , [ "T" , time-part ] , [ "Z" ] , [ time-scale ] ;
+date-part         = [ "+" | "-" ] , 4 * digit , { digit } , "-" , 2 * digit ,
+                    "-" , 2 * digit ;
+time-part         = 2 * digit , ":" , 2 * digit ,
+                    [ ":" , 2 * digit , [ "." , digit , { digit } ] ] ;
+time-scale        = "UTC" | "TDB" | "TT" ;
+
+resolution        = digits , "x" , digits ;       (* no spaces: 1920x1080 *)
+
+
+(* ================================================================ *)
+(* 8. Tokens                                                         *)
+(* ================================================================ *)
+
+(* A word is a name or a keyword. Names may not be keywords (README 11.5). *)
+word              = name | keyword ;
+name              = letter , { letter | digit | "_" | "-" , ( letter | digit ) } ;
+string            = '"' , { ? any character except '"' and NL ? } , '"' ;
+number            = digits , [ "." , digits ] ,
+                    [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
+digits            = digit , { digit } ;
+digit             = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+letter            = ? any Unicode letter ? ;
+keyword           = ? any word listed in README section 11.5 ? ;
+NL                = ? line feed, or carriage return followed by line feed ? ;
